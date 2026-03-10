@@ -1,6 +1,6 @@
 ## Global Variabel
-#@BaseUrl = https://pam-2026-p5-ifs23048-be.delcom.org:8080
-@BaseUrl = http://127.0.0.1:8000
+#@BaseUrl = https://pam-2026-proyek-wisata-ifs23048-be.koyeb.app
+@BaseUrl = http://127.0.0.1:8080
 
 ### ---------------------------------------
 ## Auth
@@ -13,8 +13,8 @@ Content-Type: application/json
 
 {
   "name": "Tester",
-  "username": "tester",
-  "password": "tester"
+  "email": "tester@email.com",
+  "password": "tester123"
 }
 
 ### Masuk ke layanan
@@ -23,38 +23,34 @@ POST {{BaseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "username": "tester",
-  "password": "tester"
+  "email": "tester@email.com",
+  "password": "tester123"
 }
 
 > {%
-    client.global.set("authToken", response.body.data.authToken);
+    client.global.set("accessToken", response.body.data.accessToken);
     client.global.set("refreshToken", response.body.data.refreshToken);
 %}
 
-### Keluar dari layanan (skip run)
-# @name PostLogout
-POST {{BaseUrl}}/auth/logout
-Content-Type: application/json
-
-{
-  "authToken": "{{authToken}}"
-}
-
-### Masuk ke layanan
+### Refresh token
 # @name PostRefreshToken
-POST {{BaseUrl}}/auth/refresh-token
+POST {{BaseUrl}}/auth/refresh
 Content-Type: application/json
 
 {
-  "authToken": "{{authToken}}",
   "refreshToken": "{{refreshToken}}"
 }
 
 > {%
-    client.global.set("authToken", response.body.data.authToken);
+    client.global.set("accessToken", response.body.data.accessToken);
     client.global.set("refreshToken", response.body.data.refreshToken);
 %}
+
+### Keluar dari layanan
+# @name PostLogout
+POST {{BaseUrl}}/auth/logout
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
 
 ### ---------------------------------------
 ## Users
@@ -63,120 +59,129 @@ Content-Type: application/json
 ### Mengambil informasi akun
 # @name GetUserMe
 GET {{BaseUrl}}/users/me
-Authorization: Bearer {{authToken}}
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
-
-> {%
-    client.global.set("userId", response.body.data.user.id);
-%}
 
 ### Mengubah informasi akun
 # @name PutUserMe
 PUT {{BaseUrl}}/users/me
-Authorization: Bearer {{authToken}}
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
   "name": "Tester Update",
-  "username": "tester"
+  "profilePicture": null
 }
 
-### Mengubah kata sandi akun
-# @name PutUserMePassword
-PUT {{BaseUrl}}/users/me/password
-Authorization: Bearer {{authToken}}
+### ---------------------------------------
+## Places (Tempat Wisata)
+### ---------------------------------------
+
+### Mengambil semua tempat wisata
+# @name GetPlaces
+GET {{BaseUrl}}/places
+Content-Type: application/json
+
+### Mencari tempat wisata
+# @name SearchPlaces
+GET {{BaseUrl}}/places?search=danau
+Content-Type: application/json
+
+### Filter tempat wisata berdasarkan kategori
+# @name FilterPlaces
+GET {{BaseUrl}}/places?category=Alam
+Content-Type: application/json
+
+### Mengambil detail tempat wisata
+@placeId = 1
+# @name GetPlaceById
+GET {{BaseUrl}}/places/{{placeId}}
+Content-Type: application/json
+
+### Mengambil review dari tempat wisata
+# @name GetPlaceReviews
+GET {{BaseUrl}}/places/{{placeId}}/reviews
+Content-Type: application/json
+
+### Menambahkan tempat wisata
+# @name PostPlace
+POST {{BaseUrl}}/places
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "newPassword": "tester",
-  "password": "tester"
-}
-
-### Mengubah photo profile
-# @name PutUserMePhoto
-PUT {{BaseUrl}}/users/me/photo
-Authorization: Bearer {{authToken}}
-Content-Type: multipart/form-data; boundary=WebAppBoundary
-
---WebAppBoundary
-Content-Disposition: form-data; name="file"; filename="example.png"
-Content-Type: image/png
-
-< ./uploads/examples/me.png
---WebAppBoundary--
-
-### Mengambil data tumbuhan berdasarkan id-nya
-@userId = 00ed9d33-61b0-48b7-a32a-6510af028731
-
-# @name GetMyPhoto
-GET {{BaseUrl}}/images/users/{{userId}}
-Authorization: Bearer {{authToken}}
-Content-Type: application/json
-
-### ---------------------------------------
-## Todos
-### ---------------------------------------
-
-### Mengambil semua data todo user saat ini
-# @name GetTodos
-GET {{BaseUrl}}/todos?search=
-Authorization: Bearer {{authToken}}
-Content-Type: application/json
-
-### Menambahkan todo
-# @name PostTodos
-POST {{BaseUrl}}/todos
-Authorization: Bearer {{authToken}}
-Content-Type: application/json
-
-{
-  "title": "Judul Todo",
-  "description": "Deskripsi Todo"
+  "name": "Danau Toba",
+  "description": "Danau vulkanik terbesar di dunia yang terletak di Sumatera Utara",
+  "location": "Sumatera Utara",
+  "category": "Alam",
+  "imageUrl": null
 }
 
 > {%
-    client.global.set("todoId", response.body.data.todoId);
+    client.global.set("placeId", response.body.data.id);
 %}
 
-### Mengambil todo dengan id
-# @name GetTodoById
-GET {{BaseUrl}}/todos/{{todoId}}
-Authorization: Bearer {{authToken}}
-Content-Type: application/json
-
-### Mengubah todo
-# @name PutTodo
-PUT {{BaseUrl}}/todos/{{todoId}}
-Authorization: Bearer {{authToken}}
+### Mengubah tempat wisata
+# @name PutPlace
+PUT {{BaseUrl}}/places/{{placeId}}
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "title": "Judul Todo",
-  "description": "Deskripsi Todo",
-  "isDone": true
+  "name": "Danau Toba Update",
+  "description": "Danau vulkanik terbesar di dunia",
+  "location": "Sumatera Utara",
+  "category": "Alam",
+  "imageUrl": null
 }
 
-### Mengubah cover todo
-# @name PutTodoCover
-PUT {{BaseUrl}}/todos/{{todoId}}/cover
-Authorization: Bearer {{authToken}}
-Content-Type: multipart/form-data; boundary=WebAppBoundary
-
---WebAppBoundary
-Content-Disposition: form-data; name="file"; filename="example.png"
-Content-Type: image/png
-
-< ./uploads/examples/me.png
---WebAppBoundary--
-
-### Mengambil cover todo
-# @name GetTodoCover
-GET {{BaseUrl}}/images/todos/{{todoId}}
-Authorization: Bearer {{authToken}}
+### Menghapus tempat wisata
+# @name DeletePlace
+DELETE {{BaseUrl}}/places/{{placeId}}
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
-### Menghapus todo
-# @name DeleteTodo
-DELETE {{BaseUrl}}/todos/{{todoId}}
-Authorization: Bearer {{authToken}}
+### ---------------------------------------
+## Reviews
+### ---------------------------------------
+
+### Mengambil review saya
+# @name GetMyReviews
+GET {{BaseUrl}}/reviews/my
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+### Menambahkan review
+# @name PostReview
+POST {{BaseUrl}}/reviews
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "placeId": {{placeId}},
+  "rating": 5,
+  "comment": "Tempat yang sangat indah dan menakjubkan!"
+}
+
+> {%
+    client.global.set("reviewId", response.body.data.id);
+%}
+
+### Mengubah review
+@reviewId = 1
+# @name PutReview
+PUT {{BaseUrl}}/reviews/{{reviewId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "placeId": {{placeId}},
+  "rating": 4,
+  "comment": "Tempat yang indah, tapi agak ramai"
+}
+
+### Menghapus review
+# @name DeleteReview
+DELETE {{BaseUrl}}/reviews/{{reviewId}}
+Authorization: Bearer {{accessToken}}
 Content-Type: application/json
