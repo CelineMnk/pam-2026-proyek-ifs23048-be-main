@@ -1,39 +1,27 @@
 package org.delcom.module
 
+import org.delcom.dao.*
 import org.delcom.repositories.*
-import org.delcom.services.AuthService
-import org.delcom.services.TodoService
-import org.delcom.services.UserService
+import org.delcom.services.*
 import org.koin.dsl.module
 
-fun appModule(jwtSecret: String) = module {
-    // User Repository
-    single<IUserRepository> {
-        UserRepository()
-    }
+val appModule = module {
 
-    // User Service
-    single {
-        UserService(get(),get())
-    }
+    // ─── DAO ──────────────────────────────────────────────────────────────────
+    single<UserDAO>         { UserDAOImpl() }
+    single<RefreshTokenDAO> { RefreshTokenDAOImpl() }
+    single<PlaceDAO>        { PlaceDAOImpl() }
+    single<ReviewDAO>       { ReviewDAOImpl() }
 
-    // Refresh Token Repository
-    single<IRefreshTokenRepository> {
-        RefreshTokenRepository()
-    }
+    // ─── Repositories ─────────────────────────────────────────────────────────
+    single<IUserRepository>         { UserRepository(get()) }
+    single<IRefreshTokenRepository> { RefreshTokenRepository(get()) }
+    single<IPlaceRepository>        { PlaceRepository(get(), get()) }
+    single<IReviewRepository>       { ReviewRepository(get(), get(), get()) }
 
-    // Auth Service
-    single {
-        AuthService(jwtSecret,get(), get())
-    }
-
-    // Plant Repository
-    single<ITodoRepository> {
-        TodoRepository()
-    }
-
-    // Plant Service
-    single {
-        TodoService(get(),get())
-    }
+    // ─── Services ─────────────────────────────────────────────────────────────
+    single { AuthService(get(), get()) }
+    single { UserService(get()) }
+    single { PlaceService(get()) }
+    single { ReviewService(get()) }
 }

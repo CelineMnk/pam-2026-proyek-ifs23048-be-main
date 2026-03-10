@@ -1,14 +1,11 @@
 package org.delcom.tables
 
-import org.jetbrains.exposed.dao.id.UUIDTable
-import org.jetbrains.exposed.sql.kotlin.datetime.timestamp
+import org.jetbrains.exposed.dao.id.IntIdTable
 
-object UserTable : UUIDTable("users") {
-    val name = varchar("name", 100)
-    val username = varchar("username", 50)
-    val password = varchar("password", 255)
-    val photo = varchar("photo", 255).nullable()
-    val bio = text("bio").nullable()
-    val createdAt = timestamp("created_at")
-    val updatedAt = timestamp("updated_at")
+object UserTable : IntIdTable("users") {
+    val name           = varchar("name", 255)
+    val email          = varchar("email", 255).uniqueIndex()
+    val password       = varchar("password", 255)
+    val profilePicture = varchar("profile_picture", 500).nullable()
+    val createdAt      = long("created_at")
 }

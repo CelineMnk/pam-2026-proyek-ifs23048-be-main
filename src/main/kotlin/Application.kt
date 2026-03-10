@@ -8,85 +8,84 @@ import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.auth.jwt.*
-import io.ktor.server.netty.*
 import io.ktor.server.plugins.contentnegotiation.*
-import io.ktor.server.plugins.cors.routing.*
+import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import kotlinx.serialization.json.Json
-import org.delcom.helpers.JWTConstants
-import org.delcom.helpers.configureDatabases
+import org.delcom.data.AppException
+import org.delcom.data.ErrorResponse
+import org.delcom.helpers.DatabaseHelper
 import org.delcom.module.appModule
 import org.koin.ktor.plugin.Koin
 
-fun main(args: Array<String>) {
-    val dotenv = dotenv {
-        directory = "."
-        ignoreIfMissing = false
-    }
-
-    dotenv.entries().forEach {
-        System.setProperty(it.key, it.value)
-    }
-
-    EngineMain.main(args)
-}
+fun main(args: Array<String>): Unit =
+    io.ktor.server.netty.EngineMain.main(args)
 
 fun Application.module() {
 
-    val jwtSecret = environment.config.property("ktor.jwt.secret").getString()
+    val env      = dotenv { ignoreIfMissing = true }
+    val secret   = env["JWT_SECRET"]
+    val issuer   = env["JWT_ISSUER"]
+    val audience = env["JWT_AUDIENCE"]
 
+    // ─── Koin DI ──────────────────────────────────────────────────────────────
+    install(Koin) {
+        modules(appModule)
+    }
+
+    // ─── Database ─────────────────────────────────────────────────────────────
+    DatabaseHelper.init()
+
+    // ─── JSON Serialization ───────────────────────────────────────────────────
+    install(ContentNegotiation) {
+        json(Json {
+            prettyPrint        = true
+            isLenient          = true
+            ignoreUnknownKeys  = true
+        })
+    }
+
+    // ─── JWT Auth ─────────────────────────────────────────────────────────────
     install(Authentication) {
-        jwt(JWTConstants.NAME) {
-            realm = JWTConstants.REALM
-
+        jwt {
+            realm = "wisata-app"
             verifier(
-                JWT
-                    .require(Algorithm.HMAC256(jwtSecret))
-                    .withIssuer(JWTConstants.ISSUER)
-                    .withAudience(JWTConstants.AUDIENCE)
+                JWT.require(Algorithm.HMAC256(secret))
+                    .withIssuer(issuer)
+                    .withAudience(audience)
                     .build()
             )
-
             validate { credential ->
-                val userId = credential.payload
-                    .getClaim("userId")
-                    .asString()
-
-                if (!userId.isNullOrBlank())
+                if (credential.payload.getClaim("userId").asInt() != null)
                     JWTPrincipal(credential.payload)
                 else null
             }
-
             challenge { _, _ ->
                 call.respond(
                     HttpStatusCode.Unauthorized,
-                    mapOf(
-                        "status" to "error",
-                        "message" to "Token tidak valid"
-                    )
+                    ErrorResponse(message = "Token tidak valid atau sudah kadaluarsa")
                 )
             }
         }
     }
 
-    install(CORS) {
-        anyHost()
+    // ─── Error Handling ───────────────────────────────────────────────────────
+    install(StatusPages) {
+        exception<AppException> { call, cause ->
+            call.respond(
+                HttpStatusCode.fromValue(cause.statusCode),
+                ErrorResponse(message = cause.message ?: "Terjadi kesalahan")
+            )
+        }
+        exception<Throwable> { call, cause ->
+            call.respond(
+                HttpStatusCode.InternalServerError,
+                ErrorResponse(message = cause.message ?: "Terjadi kesalahan pada server")
+            )
+        }
     }
 
-    install(ContentNegotiation) {
-        json(
-            Json {
-                explicitNulls = false
-                prettyPrint = true
-                ignoreUnknownKeys = true
-            }
-        )
-    }
-
-    install(Koin) {
-        modules(appModule(jwtSecret))
-    }
-
-    configureDatabases()
+    // ─── Routing ──────────────────────────────────────────────────────────────
     configureRouting()
 }

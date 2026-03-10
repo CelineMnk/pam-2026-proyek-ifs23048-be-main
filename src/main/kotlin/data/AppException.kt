@@ -1,9 +1,6 @@
 package org.delcom.data
 
-import kotlinx.serialization.Serializable
-
-@Serializable
-open class AppException(
-    val code: Int,
+class AppException(
+    val statusCode: Int,
     override val message: String
 ) : Exception(message)

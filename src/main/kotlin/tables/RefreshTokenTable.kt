@@ -1,11 +1,9 @@
 package org.delcom.tables
 
-import org.jetbrains.exposed.dao.id.UUIDTable
-import org.jetbrains.exposed.sql.kotlin.datetime.timestamp
+import org.jetbrains.exposed.dao.id.IntIdTable
 
-object RefreshTokenTable : UUIDTable("refresh_tokens") {
-    val userId = uuid("user_id")
-    val refreshToken = text("refresh_token")
-    val authToken = text("auth_token")
-    val createdAt = timestamp("created_at")
+object RefreshTokenTable : IntIdTable("refresh_tokens") {
+    val userId    = reference("user_id", UserTable)
+    val token     = varchar("token", 500).uniqueIndex()
+    val expiresAt = long("expires_at")
 }

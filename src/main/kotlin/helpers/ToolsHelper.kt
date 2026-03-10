@@ -1,22 +1,15 @@
 package org.delcom.helpers
 
-import org.mindrot.jbcrypt.BCrypt
+object ToolsHelper {
 
-fun parseMessageToMap(rawMessage: String): Map<String, List<String>> {
-    return rawMessage.split("|").mapNotNull { part ->
-        val split = part.split(":", limit = 2)
-        if (split.size == 2) {
-            val key = split[0].trim()
-            val value = split[1].trim()
-            key to listOf(value)
-        } else null
-    }.toMap()
-}
+    fun now(): Long = System.currentTimeMillis()
 
-fun hashPassword(password: String): String {
-    return BCrypt.hashpw(password, BCrypt.gensalt(12))
-}
+    fun hashPassword(password: String): String {
+        val md     = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = md.digest(password.toByteArray())
+        return digest.fold("") { str, it -> str + "%02x".format(it) }
+    }
 
-fun verifyPassword(password: String, hashed: String): Boolean {
-    return BCrypt.checkpw(password, hashed)
+    fun verifyPassword(plainPassword: String, hashedPassword: String): Boolean =
+        hashPassword(plainPassword) == hashedPassword
 }

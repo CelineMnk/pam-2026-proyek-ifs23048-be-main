@@ -1,4 +1,4 @@
-rootProject.name = "pam-2026-p5-ifs23048-be"
+rootProject.name = "pam-2026-proyek-wisata-ifs23048-be"
 
 dependencyResolutionManagement {
     repositories {

@@ -1,127 +1,176 @@
 package org.delcom
 
-import io.ktor.http.HttpStatusCode
+import org.delcom.data.*
+import org.delcom.helpers.ContHelper.getUserId
+import org.delcom.services.*
+import io.ktor.http.*
 import io.ktor.server.application.*
-import io.ktor.server.auth.authenticate
-import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.auth.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import org.delcom.data.AppException
-import org.delcom.data.ErrorResponse
-import org.delcom.helpers.JWTConstants
-import org.delcom.helpers.parseMessageToMap
-import org.delcom.services.TodoService
-import org.delcom.services.AuthService
-import org.delcom.services.UserService
 import org.koin.ktor.ext.inject
 
 fun Application.configureRouting() {
-    val todoService: TodoService by inject()
-    val authService: AuthService by inject()
-    val userService: UserService by inject()
 
-    install(StatusPages) {
-        // Tangkap AppException
-        exception<AppException> { call, cause ->
-            val dataMap: Map<String, List<String>> = parseMessageToMap(cause.message)
-
-            call.respond(
-                status = HttpStatusCode.fromValue(cause.code),
-                message = ErrorResponse(
-                    status = "fail",
-                    message = if (dataMap.isEmpty()) cause.message else "Data yang dikirimkan tidak valid!",
-                    data = if (dataMap.isEmpty()) null else dataMap.toString()
-                )
-            )
-        }
-
-        // Tangkap semua Throwable lainnya
-        exception<Throwable> { call, cause ->
-            call.respond(
-                status = HttpStatusCode.fromValue(500),
-                message = ErrorResponse(
-                    status = "error",
-                    message = cause.message ?: "Unknown error",
-                    data = ""
-                )
-            )
-        }
-    }
+    val authService   by inject<AuthService>()
+    val userService   by inject<UserService>()
+    val placeService  by inject<PlaceService>()
+    val reviewService by inject<ReviewService>()
 
     routing {
-        get("/") {
-            call.respondText("API telah berjalan. Dibuat oleh Iel Oceline.")
+
+        // ─── ROOT ─────────────────────────────────────────────────────────────
+        get("/") { call.respond(DataResponse<Unit>(success = true, message = "Wisata API is running!"))
         }
 
-        // Route Auth
+        // ─── AUTH ─────────────────────────────────────────────────────────────
         route("/auth") {
-            post("/login") {
-                authService.postLogin(call)
-            }
+
             post("/register") {
-                authService.postRegister(call)
-            }
-            post("/refresh-token") {
-                authService.postRefreshToken(call)
+                val request = call.receive<AuthRequest>()
+                val result  = authService.register(request)
+                call.respond(HttpStatusCode.Created, DataResponse(true, "Registrasi berhasil", result))
             }
 
-            post("/logout") {
-                authService.postLogout(call)
+            post("/login") {
+                val request = call.receive<AuthRequest>()
+                val result  = authService.login(request)
+                call.respond(DataResponse(true, "Login berhasil", result))
+            }
+
+            post("/refresh") {
+                val request = call.receive<RefreshTokenRequest>()
+                val result  = authService.refresh(request)
+                call.respond(DataResponse(true, "Token diperbarui", result))
+            }
+
+            authenticate {
+                post("/logout") {
+                    val userId = call.getUserId()
+                    authService.logout(userId)
+                    call.respond(DataResponse<Unit>(true, "Logout berhasil"))
+                }
             }
         }
 
-        authenticate(JWTConstants.NAME) {
-            // Route User
+        // ─── USER ─────────────────────────────────────────────────────────────
+        authenticate {
             route("/users") {
+
                 get("/me") {
-                    userService.getMe(call)
+                    val userId = call.getUserId()
+                    val result = userService.getProfile(userId)
+                    call.respond(DataResponse(true, "Profil berhasil diambil", result))
                 }
+
                 put("/me") {
-                    userService.putMe(call)
-                }
-                put("/me/password") {
-                    userService.putMyPassword(call)
-                }
-                put("/me/photo") {
-                    userService.putMyPhoto(call)
+                    val userId  = call.getUserId()
+                    val request = call.receive<UserRequest>()
+                    val result  = userService.updateProfile(userId, request.name, request.profilePicture)
+                    call.respond(DataResponse(true, "Profil berhasil diperbarui", result))
                 }
             }
+        }
 
-            // Route Todos
-            route("/todos") {
-                get {
-                    todoService.getAll(call)
+        // ─── PLACES ───────────────────────────────────────────────────────────
+        route("/places") {
+
+            // Publik - tidak butuh token
+            get {
+                val category = call.request.queryParameters["category"]
+                val search   = call.request.queryParameters["search"]
+                val result   = when {
+                    !search.isNullOrBlank()   -> placeService.search(search)
+                    !category.isNullOrBlank() -> placeService.getByCategory(category)
+                    else                      -> placeService.getAll()
                 }
-                get("/stats") {
-                    todoService.getStats(call)
+                call.respond(DataResponse(true, "Data berhasil diambil", result))
+            }
+
+            get("/{id}") {
+                val id     = call.parameters["id"]?.toIntOrNull()
+                    ?: throw AppException(400, "ID tidak valid")
+                val result = placeService.getById(id)
+                call.respond(DataResponse(true, "Detail berhasil diambil", result))
+            }
+
+            get("/{id}/reviews") {
+                val id     = call.parameters["id"]?.toIntOrNull()
+                    ?: throw AppException(400, "ID tidak valid")
+                val result = reviewService.getByPlace(id)
+                call.respond(DataResponse(true, "Review berhasil diambil", result))
+            }
+
+            // Butuh token
+            authenticate {
+
+                get("/my") {
+                    val userId = call.getUserId()
+                    val result = placeService.getMyPlaces(userId)
+                    call.respond(DataResponse(true, "Data berhasil diambil", result))
                 }
+
                 post {
-                    todoService.post(call)
+                    val userId  = call.getUserId()
+                    val request = call.receive<PlaceRequest>()
+                    val result  = placeService.create(request, userId)
+                    call.respond(HttpStatusCode.Created, DataResponse(true, "Tempat wisata berhasil ditambahkan", result))
                 }
-                get("/{id}") {
-                    todoService.getById(call)
-                }
+
                 put("/{id}") {
-                    todoService.put(call)
+                    val userId  = call.getUserId()
+                    val id      = call.parameters["id"]?.toIntOrNull()
+                        ?: throw AppException(400, "ID tidak valid")
+                    val request = call.receive<PlaceRequest>()
+                    val result  = placeService.update(id, request, userId)
+                    call.respond(DataResponse(true, "Tempat wisata berhasil diperbarui", result))
                 }
-                put("/{id}/cover") {
-                    todoService.putCover(call)
-                }
+
                 delete("/{id}") {
-                    todoService.delete(call)
+                    val userId = call.getUserId()
+                    val id     = call.parameters["id"]?.toIntOrNull()
+                        ?: throw AppException(400, "ID tidak valid")
+                    placeService.delete(id, userId)
+                    call.respond(DataResponse<Unit>(true, "Tempat wisata berhasil dihapus"))
                 }
             }
         }
 
-        route("/images") {
-            get("users/{id}") {
-                userService.getPhoto(call)
-            }
+        // ─── REVIEWS ──────────────────────────────────────────────────────────
+        authenticate {
+            route("/reviews") {
 
-            get("todos/{id}") {
-                todoService.getCover(call)
+                get("/my") {
+                    val userId = call.getUserId()
+                    val result = reviewService.getMyReviews(userId)
+                    call.respond(DataResponse(true, "Review berhasil diambil", result))
+                }
+
+                post {
+                    val userId  = call.getUserId()
+                    val request = call.receive<ReviewRequest>()
+                    val result  = reviewService.create(request, userId)
+                    call.respond(DataResponse<Unit>(true, "Review berhasil dihapus"))
+                }
+
+                put("/{id}") {
+                    val userId  = call.getUserId()
+                    val id      = call.parameters["id"]?.toIntOrNull()
+                        ?: throw AppException(400, "ID tidak valid")
+                    val request = call.receive<ReviewRequest>()
+                    val result  = reviewService.update(id, request, userId)
+                    call.respond(DataResponse<Unit>(true, "Logout berhasil"))
+                }
+
+                delete("/{id}") {
+                    val userId = call.getUserId()
+                    val id     = call.parameters["id"]?.toIntOrNull()
+                        ?: throw AppException(400, "ID tidak valid")
+                    reviewService.delete(id, userId)
+                    call.respond(DataResponse<Unit>(true, "Review berhasil dihapus"))
+                }
             }
         }
-
     }
 }

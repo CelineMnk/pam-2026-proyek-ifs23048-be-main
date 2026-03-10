@@ -1,197 +1,87 @@
 package org.delcom.services
 
-import com.auth0.jwt.JWT
-import com.auth0.jwt.algorithms.Algorithm
-import io.ktor.server.application.*
-import io.ktor.server.request.*
-import io.ktor.server.response.*
-import org.delcom.data.AppException
-import org.delcom.data.AuthRequest
-import org.delcom.data.DataResponse
-import org.delcom.data.RefreshTokenRequest
-import org.delcom.entities.RefreshToken
-import org.delcom.helpers.JWTConstants
+import org.delcom.dao.UserDAO
+import org.delcom.data.*
+import org.delcom.helpers.ServiceHelper
+import org.delcom.helpers.ToolsHelper
 import org.delcom.helpers.ValidatorHelper
-import org.delcom.helpers.hashPassword
-import org.delcom.helpers.verifyPassword
 import org.delcom.repositories.IRefreshTokenRepository
-import org.delcom.repositories.IUserRepository
-import java.util.*
 
 class AuthService(
-    private val jwtSecret: String,
-    private val userRepository: IUserRepository,
-    private val refreshTokenRepository: IRefreshTokenRepository,
+    private val userDao: UserDAO,
+    private val refreshTokenRepo: IRefreshTokenRepository
 ) {
-    // register
-    suspend fun postRegister(call: ApplicationCall) {
-        // Ambil data request
-        val request = call.receive<AuthRequest>()
 
-        // Validasi request
-        val validator = ValidatorHelper(request.toMap())
-        validator.required("name", "Nama tidak boleh kosong")
-        validator.required("username", "Username tidak boleh kosong")
-        validator.required("password", "Password tidak boleh kosong")
-        validator.validate()
+    suspend fun register(request: AuthRequest): AuthResponse {
+        ValidatorHelper.validateAuthRequest(request.email, request.password)
+        if (request.name.isBlank())
+            throw AppException(400, "Nama tidak boleh kosong")
 
-        // periksa user dengan username
-        val existUser = userRepository.getByUsername(request.username)
-        if (existUser != null) {
-            throw AppException(
-                409,
-                "Akun dengan username ini sudah terdaftar!"
-            )
+        userDao.findByEmail(request.email)?.let {
+            throw AppException(409, "Email sudah terdaftar")
         }
 
-        request.password = hashPassword(request.password)
-        val userId = userRepository.create(request.toEntity())
-
-        val response = DataResponse(
-            "success",
-            "Berhasil melakukan pendaftaran",
-            mapOf(Pair("userId", userId))
+        val user = userDao.create(
+            name           = request.name,
+            email          = request.email,
+            hashedPassword = ToolsHelper.hashPassword(request.password)
         )
-        call.respond(response)
+
+        val accessToken  = ServiceHelper.generateAccessToken(user.id)
+        val refreshToken = ServiceHelper.generateRefreshToken()
+        refreshTokenRepo.create(user.id, refreshToken, ServiceHelper.refreshTokenExpiresAt())
+
+        return AuthResponse(
+            accessToken  = accessToken,
+            refreshToken = refreshToken,
+            user         = UserResponse(user.id, user.name, user.email, user.profilePicture, user.createdAt)
+        )
     }
 
-    // Login
-    suspend fun postLogin(call: ApplicationCall) {
-        // Ambil data request
-        val request = call.receive<AuthRequest>()
+    suspend fun login(request: AuthRequest): AuthResponse {
+        ValidatorHelper.validateAuthRequest(request.email, request.password)
 
-        // Validasi request
-        val validator = ValidatorHelper(request.toMap())
-        validator.required("username", "Username tidak boleh kosong")
-        validator.required("password", "Password tidak boleh kosong")
-        validator.validate()
+        val user = userDao.findByEmail(request.email)
+            ?: throw AppException(401, "Email atau password salah")
 
-        // periksa user dengan username
-        val existUser = userRepository.getByUsername(request.username) ?: throw AppException(
-            404,
-            "Kredensial yang digunakan tidak valid!"
+        if (!ToolsHelper.verifyPassword(request.password, user.password))
+            throw AppException(401, "Email atau password salah")
+
+        // Hapus refresh token lama lalu buat yang baru
+        refreshTokenRepo.deleteByUserId(user.id)
+        val accessToken  = ServiceHelper.generateAccessToken(user.id)
+        val refreshToken = ServiceHelper.generateRefreshToken()
+        refreshTokenRepo.create(user.id, refreshToken, ServiceHelper.refreshTokenExpiresAt())
+
+        return AuthResponse(
+            accessToken  = accessToken,
+            refreshToken = refreshToken,
+            user         = UserResponse(user.id, user.name, user.email, user.profilePicture, user.createdAt)
         )
-
-        val validPassword = verifyPassword(request.password, existUser.password)
-        if (!validPassword) {
-            throw AppException(404, "Kredensial yang digunakan tidak valid!")
-        }
-
-        val authToken = JWT.create()
-            .withAudience(JWTConstants.AUDIENCE)
-            .withIssuer(JWTConstants.ISSUER)
-            .withClaim("userId", existUser.id)
-            .withExpiresAt(Date(System.currentTimeMillis() + 60 * 60 * 1000)) // 1 Jam
-            .sign(Algorithm.HMAC256(jwtSecret))
-
-        // Hapus semua token lama
-        refreshTokenRepository.deleteByUserId(existUser.id)
-
-        val strRefreshToken = UUID.randomUUID().toString()
-        refreshTokenRepository.create(
-            RefreshToken(
-                userId = existUser.id,
-                authToken = authToken,
-                refreshToken = strRefreshToken
-            )
-        )
-
-        val response = DataResponse(
-            "success",
-            "Berhasil melakukan login",
-            mapOf(
-                Pair("authToken", authToken),
-                Pair("refreshToken", strRefreshToken)
-            )
-        )
-        call.respond(response)
     }
 
-    // Refresh Token
-    suspend fun postRefreshToken(call: ApplicationCall) {
-        // Ambil data request
-        val request = call.receive<RefreshTokenRequest>()
+    suspend fun refresh(request: RefreshTokenRequest): AuthResponse {
+        val stored = refreshTokenRepo.findByToken(request.refreshToken)
+            ?: throw AppException(401, "Refresh token tidak valid")
 
-        // Validasi request
-        val validator = ValidatorHelper(request.toMap())
-        validator.required("refreshToken", "Refresh Token tidak boleh kosong")
-        validator.required("authToken", "Auth Token tidak boleh kosong")
-        validator.validate()
+        if (stored.expiresAt < System.currentTimeMillis())
+            throw AppException(401, "Refresh token sudah kadaluarsa")
 
-        // Periksa refresh token
-        val existRefreshToken = refreshTokenRepository.getByToken(
-            refreshToken = request.refreshToken,
-            authToken = request.authToken
+        val user = userDao.findById(stored.userId)
+            ?: throw AppException(404, "User tidak ditemukan")
+
+        refreshTokenRepo.deleteByToken(request.refreshToken)
+        val newAccessToken  = ServiceHelper.generateAccessToken(user.id)
+        val newRefreshToken = ServiceHelper.generateRefreshToken()
+        refreshTokenRepo.create(user.id, newRefreshToken, ServiceHelper.refreshTokenExpiresAt())
+
+        return AuthResponse(
+            accessToken  = newAccessToken,
+            refreshToken = newRefreshToken,
+            user         = UserResponse(user.id, user.name, user.email, user.profilePicture, user.createdAt)
         )
-
-        // Hapus token lama
-        refreshTokenRepository.delete(request.authToken)
-
-        if(existRefreshToken == null) {
-            throw AppException(401, "Token tidak valid!")
-        }
-
-        // periksa user
-        val userId = existRefreshToken.userId
-        val user = userRepository.getById(userId)
-        if(user == null){
-            throw AppException(404, "User tidak valid!")
-        }
-
-        val authToken = JWT.create()
-            .withAudience(JWTConstants.AUDIENCE)
-            .withIssuer(JWTConstants.ISSUER)
-            .withClaim("userId", userId)
-            .withExpiresAt(Date(System.currentTimeMillis() + 60 * 60 * 1000)) // 1 Jam
-            .sign(Algorithm.HMAC256(jwtSecret))
-
-        val strRefreshToken = UUID.randomUUID().toString()
-        refreshTokenRepository.create(
-            RefreshToken(
-                userId = user.id,
-                authToken = authToken,
-                refreshToken = strRefreshToken
-            )
-        )
-
-        val response = DataResponse(
-            "success",
-            "Berhasil melakukan refresh token",
-            mapOf(
-                Pair("authToken", authToken),
-                Pair("refreshToken", strRefreshToken)
-            )
-        )
-        call.respond(response)
     }
 
-    // Logout
-    suspend fun postLogout(call: ApplicationCall) {
-        // Ambil data request
-        val request = call.receive<RefreshTokenRequest>()
-
-        // Validasi request
-        val validator = ValidatorHelper(request.toMap())
-        validator.required("authToken", "Auth Token tidak boleh kosong")
-        validator.validate()
-
-        val decodedJWT = JWT.require(Algorithm.HMAC256(jwtSecret))
-            .build()
-            .verify(request.authToken)
-
-        val userId = decodedJWT
-            .getClaim("userId")
-            .asString() ?: throw AppException(401, "Token tidak valid")
-
-        // hapus semya token lama
-        refreshTokenRepository.delete(request.authToken)
-        refreshTokenRepository.deleteByUserId(userId)
-
-        val response = DataResponse(
-            "success",
-            "Berhasil logout",
-            null,
-        )
-        call.respond(response)
-    }
+    suspend fun logout(userId: Int): Boolean =
+        refreshTokenRepo.deleteByUserId(userId)
 }

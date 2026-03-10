@@ -1,67 +1,34 @@
 package org.delcom.repositories
 
 import org.delcom.dao.UserDAO
-import org.delcom.entities.User
-import org.delcom.helpers.suspendTransaction
-import org.delcom.helpers.userDAOToModel
-import org.delcom.tables.UserTable
-import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
-import org.jetbrains.exposed.sql.deleteWhere
-import java.util.*
+import org.delcom.data.AppException
+import org.delcom.data.UserResponse
+import org.delcom.helpers.MappingHelper.toUserResponse
+import org.delcom.helpers.ToolsHelper
+import org.delcom.helpers.ValidatorHelper
 
-class UserRepository : IUserRepository {
-    override suspend fun getById(userId: String): User? = suspendTransaction {
-        UserDAO
-            .find { (UserTable.id eq UUID.fromString(userId)) }
-            .limit(1)
-            .map(::userDAOToModel)
-            .firstOrNull()
+class UserRepository(private val dao: UserDAO) : IUserRepository {
+
+    override suspend fun getById(id: Int): UserResponse? =
+        dao.findById(id)?.toUserResponse()
+
+    override suspend fun updateProfile(id: Int, name: String, profilePicture: String?): UserResponse {
+        if (name.isBlank()) throw AppException(400, "Nama tidak boleh kosong")
+        dao.updateProfile(id, name, profilePicture)
+        return dao.findById(id)?.toUserResponse()
+            ?: throw AppException(404, "User tidak ditemukan")
     }
 
-    override suspend fun getByUsername(username: String): User? = suspendTransaction {
-        UserDAO
-            .find { (UserTable.username eq username) }
-            .limit(1)
-            .map(::userDAOToModel)
-            .firstOrNull()
+    override suspend fun updatePassword(id: Int, oldPassword: String, newPassword: String): Boolean {
+        if (!ValidatorHelper.validatePassword(newPassword))
+            throw AppException(400, "Password baru minimal 6 karakter")
+        val user = dao.findById(id)
+            ?: throw AppException(404, "User tidak ditemukan")
+        if (!ToolsHelper.verifyPassword(oldPassword, user.password))
+            throw AppException(400, "Password lama tidak sesuai")
+        return dao.updatePassword(id, ToolsHelper.hashPassword(newPassword))
     }
 
-    override suspend fun create(user: User): String = suspendTransaction {
-        val userDAO = UserDAO.new {
-            name = user.name
-            username = user.username
-            password = user.password
-            createdAt = user.createdAt
-            updatedAt = user.updatedAt
-        }
-
-        userDAO.id.value.toString()
-    }
-
-    override suspend fun update(id: String, newUser: User): Boolean = suspendTransaction {
-        val userDAO = UserDAO
-            .find { UserTable.id eq UUID.fromString(id) }
-            .limit(1)
-            .firstOrNull()
-
-        if (userDAO != null) {
-            userDAO.name = newUser.name
-            userDAO.username = newUser.username
-            userDAO.password = newUser.password
-            userDAO.photo = newUser.photo
-            userDAO.bio = newUser.bio
-            userDAO.updatedAt = newUser.updatedAt
-            true
-        } else {
-            false
-        }
-    }
-
-    override suspend fun delete(id: String): Boolean = suspendTransaction {
-        val rowsDeleted = UserTable.deleteWhere {
-            UserTable.id eq UUID.fromString(id)
-        }
-        rowsDeleted >= 1
-    }
-
+    override suspend fun delete(id: Int): Boolean =
+        dao.delete(id)
 }

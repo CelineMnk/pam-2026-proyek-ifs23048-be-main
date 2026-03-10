@@ -1,45 +1,80 @@
 package org.delcom.helpers
 
-import kotlinx.coroutines.Dispatchers
-import org.delcom.dao.TodoDAO
-import org.delcom.dao.RefreshTokenDAO
-import org.delcom.dao.UserDAO
-import org.delcom.entities.Todo
-import org.delcom.entities.RefreshToken
-import org.delcom.entities.User
-import org.jetbrains.exposed.sql.Transaction
-import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
+import org.delcom.data.*
+import org.delcom.entities.*
+import org.delcom.tables.*
+import org.jetbrains.exposed.sql.ResultRow
 
-suspend fun <T> suspendTransaction(block: Transaction.() -> T): T =
-    newSuspendedTransaction(Dispatchers.IO, statement = block)
+object MappingHelper {
 
-fun userDAOToModel(dao: UserDAO) = User(
-    dao.id.value.toString(),
-    dao.name,
-    dao.username,
-    dao.password,
-    dao.photo,
-    dao.bio,
-    dao.createdAt,
-    dao.updatedAt
-)
+    fun ResultRow.toUser() = User(
+        id             = this[UserTable.id].value,
+        name           = this[UserTable.name],
+        email          = this[UserTable.email],
+        password       = this[UserTable.password],
+        profilePicture = this[UserTable.profilePicture],
+        createdAt      = this[UserTable.createdAt]
+    )
 
-fun refreshTokenDAOToModel(dao: RefreshTokenDAO) = RefreshToken(
-    dao.id.value.toString(),
-    dao.userId.toString(),
-    dao.refreshToken,
-    dao.authToken,
-    dao.createdAt,
-)
+    fun User.toUserResponse() = UserResponse(
+        id             = id,
+        name           = name,
+        email          = email,
+        profilePicture = profilePicture,
+        createdAt      = createdAt
+    )
 
-fun todoDAOToModel(dao: TodoDAO) = Todo(
-    id = dao.id.value.toString(),
-    userId = dao.userId.toString(),
-    title = dao.title,
-    description = dao.description,
-    isDone =  dao.isDone,
-    urgency = dao.urgency,
-    cover = dao.cover,
-    createdAt = dao.createdAt,
-    updatedAt = dao.updatedAt
-)
+    fun ResultRow.toRefreshToken() = RefreshToken(
+        id        = this[RefreshTokenTable.id].value,
+        userId    = this[RefreshTokenTable.userId].value,
+        token     = this[RefreshTokenTable.token],
+        expiresAt = this[RefreshTokenTable.expiresAt]
+    )
+
+    fun ResultRow.toPlace() = Place(
+        id          = this[PlaceTable.id].value,
+        name        = this[PlaceTable.name],
+        description = this[PlaceTable.description],
+        location    = this[PlaceTable.location],
+        category    = this[PlaceTable.category],
+        imageUrl    = this[PlaceTable.imageUrl],
+        createdBy   = this[PlaceTable.createdBy].value,
+        createdAt   = this[PlaceTable.createdAt],
+        updatedAt   = this[PlaceTable.updatedAt]
+    )
+
+    fun Place.toPlaceResponse(averageRating: Double, totalReviews: Int) = PlaceResponse(
+        id            = id,
+        name          = name,
+        description   = description,
+        location      = location,
+        category      = category,
+        imageUrl      = imageUrl,
+        averageRating = averageRating,
+        totalReviews  = totalReviews,
+        createdBy     = createdBy,
+        createdAt     = createdAt,
+        updatedAt     = updatedAt
+    )
+
+    fun ResultRow.toReview() = Review(
+        id        = this[ReviewTable.id].value,
+        placeId   = this[ReviewTable.placeId].value,
+        userId    = this[ReviewTable.userId].value,
+        rating    = this[ReviewTable.rating],
+        comment   = this[ReviewTable.comment],
+        createdAt = this[ReviewTable.createdAt],
+        updatedAt = this[ReviewTable.updatedAt]
+    )
+
+    fun Review.toReviewResponse(userName: String) = ReviewResponse(
+        id        = id,
+        placeId   = placeId,
+        userId    = userId,
+        userName  = userName,
+        rating    = rating,
+        comment   = comment,
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
+}

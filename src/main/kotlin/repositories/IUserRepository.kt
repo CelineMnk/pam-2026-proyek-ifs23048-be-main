@@ -1,11 +1,10 @@
 package org.delcom.repositories
 
-import org.delcom.entities.User
+import org.delcom.data.UserResponse
 
-interface  IUserRepository {
-    suspend fun getById(userId: String): User?
-    suspend fun getByUsername(username: String): User?
-    suspend fun create(user: User) : String
-    suspend fun update(id: String, newUser: User): Boolean
-    suspend fun delete(id: String): Boolean
+interface IUserRepository {
+    suspend fun getById(id: Int): UserResponse?
+    suspend fun updateProfile(id: Int, name: String, profilePicture: String?): UserResponse
+    suspend fun updatePassword(id: Int, oldPassword: String, newPassword: String): Boolean
+    suspend fun delete(id: Int): Boolean
 }
